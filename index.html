@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DIP Lab — Image Denoising Explorer</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0e17;
+    --bg2: #111827;
+    --bg3: #1a2235;
+    --border: #1e2d45;
+    --border2: #2a3f5f;
+    --accent: #00d4aa;
+    --accent2: #0ea5e9;
+    --accent3: #f59e0b;
+    --accent4: #f43f5e;
+    --text: #e2e8f0;
+    --text2: #94a3b8;
+    --text3: #64748b;
+    --font-display: 'Syne', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+    --r: 10px;
+    --r2: 16px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font-display); min-height: 100vh; overflow-x: hidden; }
+
+  /* grain overlay */
+  body::before {
+    content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    opacity: 0.4;
+  }
+
+  .wrap { position: relative; z-index: 1; max-width: 1280px; margin: 0 auto; padding: 0 24px 60px; }
+
+  /* HEADER */
+  header { padding: 32px 0 24px; display: flex; align-items: center; gap: 16px; border-bottom: 1px solid var(--border); margin-bottom: 32px; }
+  .logo-pill { background: var(--accent); color: #000; font-family: var(--font-mono); font-weight: 600; font-size: 11px; letter-spacing: .12em; padding: 5px 12px; border-radius: 20px; }
+  header h1 { font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+  header h1 span { color: var(--accent); }
+  .header-sub { margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--text3); }
+
+  /* MAIN LAYOUT */
+  .main-grid { display: grid; grid-template-columns: 320px 1fr; gap: 24px; align-items: start; }
+
+  /* SIDEBAR */
+  .sidebar { display: flex; flex-direction: column; gap: 16px; }
+  .panel { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--r2); padding: 20px; }
+  .panel-title { font-family: var(--font-mono); font-size: 10px; letter-spacing: .14em; color: var(--accent); text-transform: uppercase; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+  .panel-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  /* Upload zone */
+  .upload-zone {
+    border: 1.5px dashed var(--border2); border-radius: var(--r); padding: 28px 16px;
+    text-align: center; cursor: pointer; transition: all .25s; background: var(--bg3);
+  }
+  .upload-zone:hover, .upload-zone.drag { border-color: var(--accent); background: rgba(0,212,170,.05); }
+  .upload-zone .icon { font-size: 32px; margin-bottom: 8px; }
+  .upload-zone p { font-size: 12px; color: var(--text2); line-height: 1.6; }
+  .upload-zone strong { color: var(--accent); }
+  #fileInput { display: none; }
+
+  /* Noise selector */
+  .noise-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .noise-btn {
+    padding: 10px 8px; border-radius: var(--r); border: 1px solid var(--border);
+    background: var(--bg3); color: var(--text2); font-family: var(--font-mono); font-size: 11px;
+    cursor: pointer; transition: all .2s; text-align: center; line-height: 1.4;
+  }
+  .noise-btn:hover { border-color: var(--accent2); color: var(--text); }
+  .noise-btn.active { border-color: var(--accent); background: rgba(0,212,170,.1); color: var(--accent); }
+  .noise-btn .nb-icon { font-size: 18px; display: block; margin-bottom: 4px; }
+  .noise-btn .nb-name { font-weight: 600; font-size: 11px; }
+  .noise-btn .nb-desc { font-size: 9px; color: var(--text3); margin-top: 2px; }
+
+  /* Slider */
+  .slider-row { margin-bottom: 12px; }
+  .slider-row label { display: flex; justify-content: space-between; font-size: 12px; color: var(--text2); margin-bottom: 6px; }
+  .slider-row label span { font-family: var(--font-mono); color: var(--accent); }
+  input[type=range] {
+    width: 100%; -webkit-appearance: none; height: 4px; border-radius: 2px;
+    background: var(--border2); outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+    background: var(--accent); cursor: pointer; border: 2px solid var(--bg);
+    box-shadow: 0 0 0 3px rgba(0,212,170,.2);
+  }
+
+  /* Run button */
+  .run-btn {
+    width: 100%; padding: 13px; border: none; border-radius: var(--r);
+    background: var(--accent); color: #000; font-family: var(--font-display);
+    font-weight: 700; font-size: 14px; cursor: pointer; letter-spacing: -.01em;
+    transition: all .2s; position: relative; overflow: hidden;
+  }
+  .run-btn:hover { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(0,212,170,.3); }
+  .run-btn:active { transform: translateY(0); }
+  .run-btn:disabled { opacity: .4; cursor: not-allowed; transform: none; box-shadow: none; }
+
+  /* MAIN CONTENT */
+  .content-area { display: flex; flex-direction: column; gap: 24px; }
+
+  /* Image comparison strip */
+  .img-strip { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--r2); padding: 20px; }
+  .strip-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .strip-title { font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
+  .badge { font-family: var(--font-mono); font-size: 10px; padding: 3px 8px; border-radius: 20px; }
+  .badge-green { background: rgba(0,212,170,.15); color: var(--accent); border: 1px solid rgba(0,212,170,.3); }
+  .badge-blue { background: rgba(14,165,233,.15); color: var(--accent2); border: 1px solid rgba(14,165,233,.3); }
+  .badge-amber { background: rgba(245,158,11,.15); color: var(--accent3); border: 1px solid rgba(245,158,11,.3); }
+  .badge-red { background: rgba(244,63,94,.15); color: var(--accent4); border: 1px solid rgba(244,63,94,.3); }
+
+  .img-row { display: grid; gap: 12px; }
+  .img-cell { display: flex; flex-direction: column; gap: 8px; }
+  .img-canvas-wrap { position: relative; border-radius: var(--r); overflow: hidden; border: 1px solid var(--border); background: #000; aspect-ratio: 1; }
+  .img-canvas-wrap canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .img-label { display: flex; justify-content: space-between; align-items: center; }
+  .img-label .lname { font-family: var(--font-mono); font-size: 11px; color: var(--text2); }
+  .psnr-badge { font-family: var(--font-mono); font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; }
+  .psnr-best { background: rgba(0,212,170,.2); color: var(--accent); }
+  .psnr-good { background: rgba(14,165,233,.2); color: var(--accent2); }
+  .psnr-ok { background: rgba(245,158,11,.2); color: var(--accent3); }
+  .psnr-bad { background: rgba(244,63,94,.2); color: var(--accent4); }
+
+  /* PSNR chart */
+  .chart-area { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--r2); padding: 20px; }
+  #psnrChart { width: 100%; margin-top: 12px; }
+
+  /* Filter info cards */
+  .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .filter-card {
+    background: var(--bg3); border: 1px solid var(--border); border-radius: var(--r);
+    padding: 14px; transition: border-color .2s;
+  }
+  .filter-card:hover { border-color: var(--border2); }
+  .filter-card.best-match { border-color: var(--accent); background: rgba(0,212,170,.04); }
+  .fc-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }
+  .fc-name { font-size: 13px; font-weight: 700; }
+  .fc-type { font-family: var(--font-mono); font-size: 9px; color: var(--text3); margin-top: 2px; }
+  .fc-desc { font-size: 11px; color: var(--text2); line-height: 1.6; margin-bottom: 8px; }
+  .fc-noise { font-size: 10px; font-family: var(--font-mono); color: var(--accent3); }
+  .fc-noise span { color: var(--text3); }
+  .best-tag { font-family: var(--font-mono); font-size: 9px; color: var(--accent); background: rgba(0,212,170,.15); border: 1px solid rgba(0,212,170,.3); padding: 2px 7px; border-radius: 20px; }
+
+  /* Noise theory */
+  .theory-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+  .theory-tab { font-family: var(--font-mono); font-size: 10px; letter-spacing: .04em; padding: 5px 12px; border-radius: 20px; border: 1px solid var(--border); background: transparent; color: var(--text3); cursor: pointer; transition: all .2s; }
+  .theory-tab:hover { color: var(--text2); border-color: var(--border2); }
+  .theory-tab.active { background: var(--accent); color: #000; border-color: var(--accent); }
+  .theory-panel { display: none; }
+  .theory-panel.active { display: block; }
+  .theory-panel h4 { font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+  .theory-panel p { font-size: 12px; color: var(--text2); line-height: 1.7; margin-bottom: 10px; }
+  .formula { background: var(--bg3); border: 1px solid var(--border2); border-radius: var(--r); padding: 10px 14px; font-family: var(--font-mono); font-size: 12px; color: var(--accent); margin: 8px 0; }
+  .tip-box { background: rgba(245,158,11,.08); border: 1px solid rgba(245,158,11,.25); border-radius: var(--r); padding: 10px 14px; font-size: 11px; color: var(--accent3); line-height: 1.6; }
+  .tip-box strong { color: var(--accent3); }
+
+  /* Empty states */
+  .empty-state { text-align: center; padding: 48px 24px; color: var(--text3); }
+  .empty-state .es-icon { font-size: 48px; margin-bottom: 12px; opacity: .4; }
+  .empty-state p { font-size: 13px; line-height: 1.7; }
+
+  /* PSNR bar chart drawn on canvas */
+  .progress-bar { position: absolute; bottom: 0; left: 0; right: 0; height: 3px; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform .4s; }
+
+  /* recommended badge on noise btn */
+  .rec-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 4px; vertical-align: middle; }
+
+  select {
+    background: var(--bg3); border: 1px solid var(--border2); border-radius: var(--r);
+    color: var(--text); font-family: var(--font-mono); font-size: 12px; padding: 8px 12px;
+    width: 100%; outline: none; cursor: pointer; margin-bottom: 12px;
+  }
+
+  .section-label { font-family: var(--font-mono); font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: var(--text3); margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo-pill">DIP LAB</div>
+    <h1>Image <span>Denoising</span> Explorer</h1>
+    <div class="header-sub">v1.0 · Digital Image Processing</div>
+  </header>
+
+  <div class="main-grid">
+    <!-- SIDEBAR -->
+    <div class="sidebar">
+      <!-- Upload -->
+      <div class="panel">
+        <div class="panel-title">01 · Image Input</div>
+        <div class="upload-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+          <div class="icon">🖼️</div>
+          <p><strong>Drop image here</strong> or click to upload<br><span style="font-size:10px;color:var(--text3)">PNG · JPG · BMP · TIFF</span></p>
+        </div>
+        <input type="file" id="fileInput" accept="image/*">
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+          <button class="run-btn" style="flex:1;font-size:11px;padding:8px;background:var(--bg3);color:var(--text2);border:1px solid var(--border)" onclick="loadSample('lena')">Lena</button>
+          <button class="run-btn" style="flex:1;font-size:11px;padding:8px;background:var(--bg3);color:var(--text2);border:1px solid var(--border)" onclick="loadSample('cameraman')">Cameraman</button>
+          <button class="run-btn" style="flex:1;font-size:11px;padding:8px;background:var(--bg3);color:var(--text2);border:1px solid var(--border)" onclick="loadSample('baboon')">Baboon</button>
+        </div>
+      </div>
+
+      <!-- Noise type -->
+      <div class="panel">
+        <div class="panel-title">02 · Noise Type</div>
+        <div class="noise-grid">
+          <button class="noise-btn active" data-noise="gaussian" onclick="selectNoise(this)">
+            <span class="nb-icon">〰️</span>
+            <span class="nb-name">Gaussian</span>
+            <span class="nb-desc">Additive random</span>
+          </button>
+          <button class="noise-btn" data-noise="salt_pepper" onclick="selectNoise(this)">
+            <span class="nb-icon">⬛</span>
+            <span class="nb-name">Salt & Pepper</span>
+            <span class="nb-desc">Impulse noise</span>
+          </button>
+          <button class="noise-btn" data-noise="speckle" onclick="selectNoise(this)">
+            <span class="nb-icon">🌫️</span>
+            <span class="nb-name">Speckle</span>
+            <span class="nb-desc">Multiplicative</span>
+          </button>
+          <button class="noise-btn" data-noise="poisson" onclick="selectNoise(this)">
+            <span class="nb-icon">📷</span>
+            <span class="nb-name">Poisson</span>
+            <span class="nb-desc">Photon shot</span>
+          </button>
+          <button class="noise-btn" data-noise="uniform" onclick="selectNoise(this)">
+            <span class="nb-icon">▦</span>
+            <span class="nb-name">Uniform</span>
+            <span class="nb-desc">Flat distribution</span>
+          </button>
+          <button class="noise-btn" data-noise="periodic" onclick="selectNoise(this)">
+            <span class="nb-icon">〜</span>
+            <span class="nb-name">Periodic</span>
+            <span class="nb-desc">Sinusoidal band</span>
+          </button>
+        </div>
+        <div style="margin-top:14px">
+          <div class="slider-row">
+            <label>Noise Intensity <span id="noiseValDisplay">30</span></label>
+            <input type="range" id="noiseIntensity" min="5" max="100" value="30" oninput="document.getElementById('noiseValDisplay').textContent=this.value">
+          </div>
+        </div>
+      </div>
+
+      <!-- Filters -->
+      <div class="panel">
+        <div class="panel-title">03 · Filters to Compare</div>
+        <div class="section-label">Select filters (multiple)</div>
+        <div id="filterCheckboxes" style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px"></div>
+        <div class="slider-row">
+          <label>Kernel / Window Size <span id="kernelDisplay">3</span>×<span id="kernelDisplay2">3</span></label>
+          <input type="range" id="kernelSize" min="1" max="4" value="1" oninput="updateKernel(this.value)">
+        </div>
+      </div>
+
+      <!-- Run -->
+      <button class="run-btn" id="runBtn" onclick="runAnalysis()" disabled>
+        ▶ Run Denoising Analysis
+      </button>
+    </div>
+
+    <!-- MAIN CONTENT -->
+    <div class="content-area">
+      <!-- Image strip -->
+      <div class="img-strip">
+        <div class="strip-header">
+          <div class="strip-title">Comparison View</div>
+          <span class="badge badge-green" id="statusBadge">Waiting for image</span>
+        </div>
+        <div id="imgRowWrap">
+          <div class="empty-state">
+            <div class="es-icon">📷</div>
+            <p>Upload an image or choose a sample, select noise type and filters,<br>then click <strong style="color:var(--accent)">Run Analysis</strong> to compare denoising results.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- PSNR Chart -->
+      <div class="chart-area">
+        <div class="strip-header">
+          <div class="strip-title">PSNR Comparison</div>
+          <span style="font-family:var(--font-mono);font-size:10px;color:var(--text3)">Higher = better · dB</span>
+        </div>
+        <canvas id="psnrChart" height="180"></canvas>
+        <div id="psnrEmpty" style="text-align:center;padding:24px;color:var(--text3);font-size:12px">Run analysis to see PSNR scores</div>
+      </div>
+
+      <!-- Filter cards -->
+      <div class="panel">
+        <div class="panel-title">Filter Reference Cards</div>
+        <div class="filter-grid" id="filterCards"></div>
+      </div>
+
+      <!-- Theory section -->
+      <div class="panel">
+        <div class="panel-title">Noise Theory & Best Filters</div>
+        <div class="theory-tabs" id="theoryTabs"></div>
+        <div id="theoryPanels"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── Data ───────────────────────────────────────────────────────────────────
+const FILTERS = [
+  { id:'mean',    name:'Mean Filter',       type:'Linear / Spatial',    desc:'Averages pixel values in a window. Simple, fast, but blurs edges significantly.',       best:['gaussian','uniform'],                color:'#00d4aa' },
+  { id:'median',  name:'Median Filter',     type:'Non-linear / Spatial', desc:'Replaces each pixel with the median of its neighbourhood. Excellent at preserving edges.',best:['salt_pepper'],                      color:'#0ea5e9' },
+  { id:'gaussian',name:'Gaussian Filter',   type:'Linear / Spatial',    desc:'Weighted averaging using a Gaussian kernel. Smoother results than mean, preserves soft edges.',best:['gaussian'],                   color:'#8b5cf6' },
+  { id:'bilateral',name:'Bilateral Filter', type:'Non-linear / Edge-preserving',desc:'Combines spatial and intensity distance. Preserves sharp edges while removing noise.',best:['gaussian','speckle'],            color:'#f59e0b' },
+  { id:'nlmeans', name:'NL-Means Filter',   type:'Non-local / Patch-based',desc:'Computes weighted average of similar patches across the image. Excellent quality.',    best:['gaussian','poisson'],              color:'#f43f5e' },
+  { id:'wiener',  name:'Wiener Filter',     type:'Linear / Frequency',  desc:'Optimal linear filter in MSE sense. Adapts to local variance — preserves detail.',    best:['gaussian','periodic'],              color:'#10b981' },
+  { id:'total_var',name:'Total Variation',  type:'Variational / Edge',  desc:'Minimises total variation while fitting data. Excellent edge preservation with flat regions.',best:['speckle','gaussian'],           color:'#ec4899' },
+  { id:'wavelet', name:'Wavelet Threshold', type:'Transform / Frequency',desc:'Denoises in wavelet domain by thresholding coefficients. Excellent for natural images.',best:['gaussian','periodic','poisson'],   color:'#14b8a6' },
+];
+
+const NOISE_INFO = {
+  gaussian:     { label:'Gaussian Noise',   icon:'〰️', best:['gaussian','bilateral','nlmeans','wiener','wavelet'], formula:'g(x,y) = f(x,y) + η  where η~N(0,σ²)', cause:'Electronic sensor thermal noise', theory:'Random additive noise following a normal distribution. Every pixel is perturbed independently with a value drawn from a Gaussian distribution with mean 0 and standard deviation σ (noise intensity). It is the most common type of noise in real imaging systems.', tip:'Bilateral and NL-Means are the best modern approaches. Mean filter is acceptable for low σ but blurs edges. Increase kernel size only moderately as larger windows blur detail.' },
+  salt_pepper:  { label:'Salt & Pepper',    icon:'⬛', best:['median'], formula:'g(x,y) = 0 (pepper) or 255 (salt) with prob p', cause:'Faulty sensors, transmission errors', theory:'Also called impulse noise. Random pixels are set to either maximum (salt=white) or minimum (pepper=black) intensity with a probability p. All other pixels remain unchanged. This is characteristically different from Gaussian noise.', tip:'Median filter is the undisputed champion for salt & pepper noise. Mean and Gaussian filters are ineffective because outlier values dominate the average.' },
+  speckle:      { label:'Speckle Noise',    icon:'🌫️', best:['bilateral','total_var','nlmeans'], formula:'g(x,y) = f(x,y) × η  where η~Uniform(1-d,1+d)', cause:'Coherent imaging — SAR, ultrasound', theory:'Multiplicative noise arising from coherent imaging systems. Each pixel is multiplied by a random variable, meaning noise amplitude scales with the signal intensity. Common in ultrasound and SAR satellite imagery.', tip:'Apply log transform first to convert multiplicative to additive, then use Bilateral or Total Variation. NL-Means also works well directly. Avoid linear filters without log transform.' },
+  poisson:      { label:'Poisson Noise',    icon:'📷', best:['nlmeans','wavelet','wiener'], formula:'g(x,y) ~ Poisson(f(x,y))', cause:'Photon counting — low-light cameras', theory:'Signal-dependent noise arising from the quantum nature of photons. Each pixel value is drawn from a Poisson distribution whose mean is the true intensity. At high intensities Poisson approaches Gaussian, but at low intensities (low-light imaging) it diverges significantly.', tip:'NL-Means and Wavelet thresholding handle Poisson well. The Anscombe transform (√(x+3/8)) can convert Poisson to approximately Gaussian, allowing Gaussian denoisers to be applied.' },
+  uniform:      { label:'Uniform Noise',    icon:'▦', best:['mean','gaussian','wiener'], formula:'g(x,y) = f(x,y) + η  where η~U(-a,a)', cause:'Quantisation, ADC rounding errors', theory:'Each pixel is perturbed by a random value drawn uniformly from a fixed range [-a, a]. Unlike Gaussian noise, uniform noise has hard boundaries on the perturbation magnitude. Common in quantisation and analog-to-digital conversion.', tip:'Linear filters (Mean, Gaussian, Wiener) work well since the noise has a flat spectrum and is additive. The Wiener filter is theoretically optimal for this case.' },
+  periodic:     { label:'Periodic Noise',   icon:'〜', best:['wiener','wavelet'], formula:'g(x,y) = f(x,y) + A·sin(2π(u₀x+v₀y))', cause:'Electrical interference, motor vibration', theory:'A sinusoidal pattern superimposed on the image at specific frequency (u₀, v₀). In the frequency domain, it appears as two bright spots symmetric about the DC component. Easily identified and removed in the frequency domain.', tip:'This noise is best handled in the frequency domain. A notch filter in the Fourier domain surgically removes the frequency spike. Wiener and Wavelet filters are the best approximation in spatial domain tools.' },
+};
+
+const KERNEL_SIZES = [3, 5, 7, 9];
+
+// ─── State ──────────────────────────────────────────────────────────────────
+let originalImageData = null;
+let currentNoise = 'gaussian';
+let selectedFilters = new Set(['mean','median','gaussian','bilateral']);
+let kernelSize = 3;
+
+// ─── Init ────────────────────────────────────────────────────────────────────
+function init() {
+  buildFilterCheckboxes();
+  buildFilterCards();
+  buildTheorySection();
+}
+
+function buildFilterCheckboxes() {
+  const wrap = document.getElementById('filterCheckboxes');
+  wrap.innerHTML = '';
+  FILTERS.forEach(f => {
+    const div = document.createElement('div');
+    div.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:pointer';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.id = 'cb_' + f.id;
+    cb.checked = selectedFilters.has(f.id);
+    cb.style.cssText = 'accent-color:var(--accent);width:14px;height:14px;cursor:pointer';
+    cb.onchange = () => {
+      if(cb.checked) selectedFilters.add(f.id);
+      else selectedFilters.delete(f.id);
+    };
+    const lbl = document.createElement('label');
+    lbl.htmlFor = 'cb_' + f.id;
+    lbl.style.cssText = 'font-family:var(--font-mono);font-size:11px;color:var(--text2);cursor:pointer;display:flex;align-items:center;gap:6px;flex:1';
+    const dot = document.createElement('span');
+    dot.style.cssText = `display:inline-block;width:8px;height:8px;border-radius:50%;background:${f.color};flex-shrink:0`;
+    lbl.appendChild(dot);
+    lbl.appendChild(document.createTextNode(f.name));
+    div.appendChild(cb);
+    div.appendChild(lbl);
+    wrap.appendChild(div);
+  });
+}
+
+function buildFilterCards() {
+  const wrap = document.getElementById('filterCards');
+  wrap.innerHTML = '';
+  FILTERS.forEach(f => {
+    const isBest = f.best.includes(currentNoise);
+    const card = document.createElement('div');
+    card.className = 'filter-card' + (isBest ? ' best-match' : '');
+    card.id = 'fc_' + f.id;
+    card.innerHTML = `
+      <div class="fc-top">
+        <div>
+          <div class="fc-name" style="color:${f.color}">${f.name}</div>
+          <div class="fc-type">${f.type}</div>
+        </div>
+        ${isBest ? '<span class="best-tag">⭐ Best</span>' : ''}
+      </div>
+      <div class="fc-desc">${f.desc}</div>
+      <div class="fc-noise"><span>Best for: </span>${f.best.map(n=>NOISE_INFO[n]?.label||n).join(', ')}</div>`;
+    wrap.appendChild(card);
+  });
+}
+
+function buildTheorySection() {
+  const tabsWrap = document.getElementById('theoryTabs');
+  const panelsWrap = document.getElementById('theoryPanels');
+  tabsWrap.innerHTML = ''; panelsWrap.innerHTML = '';
+  Object.entries(NOISE_INFO).forEach(([key, info], i) => {
+    const tab = document.createElement('button');
+    tab.className = 'theory-tab' + (i===0?' active':'');
+    tab.textContent = info.icon + ' ' + info.label;
+    tab.onclick = () => {
+      document.querySelectorAll('.theory-tab').forEach(t=>t.classList.remove('active'));
+      document.querySelectorAll('.theory-panel').forEach(p=>p.classList.remove('active'));
+      tab.classList.add('active');
+      document.getElementById('tp_'+key).classList.add('active');
+    };
+    tabsWrap.appendChild(tab);
+
+    const panel = document.createElement('div');
+    panel.className = 'theory-panel' + (i===0?' active':'');
+    panel.id = 'tp_'+key;
+    panel.innerHTML = `
+      <h4>${info.label}</h4>
+      <p>${info.theory}</p>
+      <div class="formula">${info.formula}</div>
+      <p><strong style="color:var(--text)">Cause:</strong> <span style="color:var(--text2)">${info.cause}</span></p>
+      <div class="tip-box"><strong>Best Filter:</strong> ${info.best.map(b=>FILTERS.find(f=>f.id===b)?.name||b).join(', ')}<br>${info.tip}</div>`;
+    panelsWrap.appendChild(panel);
+  });
+}
+
+function updateKernel(val) {
+  kernelSize = KERNEL_SIZES[val-1];
+  document.getElementById('kernelDisplay').textContent = kernelSize;
+  document.getElementById('kernelDisplay2').textContent = kernelSize;
+}
+
+function selectNoise(btn) {
+  document.querySelectorAll('.noise-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  currentNoise = btn.dataset.noise;
+  buildFilterCards();
+}
+
+// ─── Image loading ────────────────────────────────────────────────────────────
+function loadSample(name) {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const sz = 256;
+  canvas.width = sz; canvas.height = sz;
+
+  // Generate synthetic reference images
+  if(name === 'lena') {
+    // Simulated portrait-like image
+    for(let y=0;y<sz;y++) for(let x=0;x<sz;x++) {
+      const r = Math.max(0,220-Math.abs(x-128)-Math.abs(y-100));
+      const g = Math.max(0,180-Math.abs(x-128)*0.5-Math.abs(y-128)*0.5);
+      const b = Math.max(0,160-Math.abs(x-128)*0.8);
+      ctx.fillStyle = `rgb(${Math.min(255,r+50)},${Math.min(255,g+30)},${Math.min(255,b+20)})`;
+      ctx.fillRect(x,y,1,1);
+    }
+    // add face oval
+    ctx.fillStyle = 'rgba(220,170,130,0.9)';
+    ctx.beginPath(); ctx.ellipse(128,120,55,70,0,0,Math.PI*2); ctx.fill();
+  } else if(name === 'cameraman') {
+    // Simulated grayscale scene
+    ctx.fillStyle = '#aaa';
+    ctx.fillRect(0,0,sz,sz);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0,sz/2,sz,sz/2);
+    ctx.fillStyle = '#333';
+    ctx.fillRect(sz/2-20,sz/2-60,40,80);
+    ctx.fillRect(sz/2-30,sz/2-20,60,10);
+  } else {
+    // Baboon — vivid colours
+    for(let y=0;y<sz;y++) for(let x=0;x<sz;x++) {
+      const r = Math.abs(Math.sin(x*0.1)*180+60);
+      const g = Math.abs(Math.sin(y*0.08)*160+50);
+      const b = Math.abs(Math.cos((x+y)*0.05)*200+30);
+      ctx.fillStyle = `rgb(${~~r},${~~g},${~~b})`;
+      ctx.fillRect(x,y,1,1);
+    }
+  }
+  originalImageData = ctx.getImageData(0,0,sz,sz);
+  document.getElementById('statusBadge').textContent = name + ' loaded';
+  document.getElementById('runBtn').disabled = false;
+  document.getElementById('imgRowWrap').innerHTML = `<div class="empty-state" style="padding:24px"><p>Image "<strong style="color:var(--accent)">${name}</strong>" loaded. Select noise type & filters then click <strong style="color:var(--accent)">Run Analysis</strong>.</p></div>`;
+}
+
+document.getElementById('fileInput').addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  if(!file) return;
+  const img = new Image();
+  const url = URL.createObjectURL(file);
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    const sz = 256;
+    canvas.width = sz; canvas.height = sz;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, sz, sz);
+    originalImageData = ctx.getImageData(0,0,sz,sz);
+    document.getElementById('statusBadge').textContent = file.name;
+    document.getElementById('runBtn').disabled = false;
+    document.getElementById('imgRowWrap').innerHTML = `<div class="empty-state" style="padding:24px"><p>Image "<strong style="color:var(--accent)">${file.name}</strong>" loaded. Click <strong style="color:var(--accent)">Run Analysis</strong>.</p></div>`;
+    URL.revokeObjectURL(url);
+  };
+  img.src = url;
+});
+
+const dropZone = document.getElementById('dropZone');
+dropZone.addEventListener('dragover',e=>{e.preventDefault();dropZone.classList.add('drag')});
+dropZone.addEventListener('dragleave',()=>dropZone.classList.remove('drag'));
+dropZone.addEventListener('drop',e=>{e.preventDefault();dropZone.classList.remove('drag');const f=e.dataTransfer.files[0];if(f){document.getElementById('fileInput').files=e.dataTransfer.files;document.getElementById('fileInput').dispatchEvent(new Event('change'))}});
+
+// ─── Noise functions ──────────────────────────────────────────────────────────
+function addNoise(data, type, intensity) {
+  const d = new Uint8ClampedArray(data);
+  const sz = Math.sqrt(d.length/4);
+  const s = intensity;
+  for(let i=0;i<d.length;i+=4) {
+    if(type==='gaussian') {
+      const n = gaussRand()*s*2.55;
+      d[i]=clamp(d[i]+n); d[i+1]=clamp(d[i+1]+n); d[i+2]=clamp(d[i+2]+n);
+    } else if(type==='salt_pepper') {
+      const p = s/200;
+      if(Math.random()<p){d[i]=d[i+1]=d[i+2]=255;}
+      else if(Math.random()<p){d[i]=d[i+1]=d[i+2]=0;}
+    } else if(type==='speckle') {
+      const n = 1+(Math.random()-0.5)*s/50;
+      d[i]=clamp(d[i]*n); d[i+1]=clamp(d[i+1]*n); d[i+2]=clamp(d[i+2]*n);
+    } else if(type==='poisson') {
+      const n = (poissonRand(s/10)-s/10)*5;
+      d[i]=clamp(d[i]+n); d[i+1]=clamp(d[i+1]+n); d[i+2]=clamp(d[i+2]+n);
+    } else if(type==='uniform') {
+      const n = (Math.random()-0.5)*s*5;
+      d[i]=clamp(d[i]+n); d[i+1]=clamp(d[i+1]+n); d[i+2]=clamp(d[i+2]+n);
+    } else if(type==='periodic') {
+      const x = (i/4)%sz; const y = Math.floor(i/4/sz);
+      const n = Math.sin(2*Math.PI*(x*6/sz+y*4/sz))*s*2;
+      d[i]=clamp(d[i]+n); d[i+1]=clamp(d[i+1]+n); d[i+2]=clamp(d[i+2]+n);
+    }
+  }
+  return d;
+}
+
+function gaussRand() {
+  let u=0,v=0;
+  while(u===0)u=Math.random();
+  while(v===0)v=Math.random();
+  return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);
+}
+function poissonRand(lam) {
+  let L=Math.exp(-lam),k=0,p=1;
+  do{k++;p*=Math.random();}while(p>L);
+  return k-1;
+}
+function clamp(v){return Math.min(255,Math.max(0,Math.round(v)));}
+
+// ─── Filter functions ──────────────────────────────────────────────────────────
+function applyFilter(data, filterType, ks) {
+  const sz = Math.sqrt(data.length/4);
+  const half = Math.floor(ks/2);
+  const out = new Uint8ClampedArray(data);
+
+  function getPixel(x,y,c){
+    x=Math.min(sz-1,Math.max(0,x)); y=Math.min(sz-1,Math.max(0,y));
+    return data[(y*sz+x)*4+c];
+  }
+
+  if(filterType==='mean') {
+    for(let y=0;y<sz;y++) for(let x=0;x<sz;x++) {
+      for(let c=0;c<3;c++) {
+        let s=0,cnt=0;
+        for(let dy=-half;dy<=half;dy++) for(let dx=-half;dx<=half;dx++){s+=getPixel(x+dx,y+dy,c);cnt++;}
+        out[(y*sz+x)*4+c]=s/cnt;
+      }
+    }
+  } else if(filterType==='median') {
+    for(let y=0;y<sz;y++) for(let x=0;x<sz;x++) {
+      for(let c=0;c<3;c++) {
+        const vals=[];
+        for(let dy=-half;dy<=half;dy++) for(let dx=-half;dx<=half;dx++) vals.push(getPixel(x+dx,y+dy,c));
+        vals.sort((a,b)=>a-b);
+        out[(y*sz+x)*4+c]=vals[Math.floor(vals.length/2)];
+      }
+    }
+  } else if(filterType==='gaussian') {
+    const kernel=makeGaussKernel(ks);
+    for(let y=0;y<sz;y++) for(let x=0;x<sz;x++) {
+      for(let c=0;c<3;c++) {
+        let s=0,w=0;
+        for(let dy=-half;dy<=half;dy++) for(let dx=-half;dx<=half;dx++){const kv=kernel[dy+half][dx+half];s+=getPixel(x+dx,y+dy,c)*kv;w+=kv;}
+        out[(y*sz+x)*4+c]=s/w;
+      }
+    }
+  } else if(filterType==='bilateral') {
+    const sigmaS=ks*2, sigmaR=50;
+    for(let y=0;y<sz;y++) for(let x=0;x<sz;x++) {
+      for(let c=0;c<3;c++) {
+        let s=0,w=0;
+        for(let dy=-half;dy<=half;dy++) for(let dx=-half;dx<=half;dx++){
+          const ds=dx*dx+dy*dy;
+          const dr=getPixel(x+dx,y+dy,c)-getPixel(x,y,c);
+          const wt=Math.exp(-ds/(2*sigmaS*sigmaS)-dr*dr/(2*sigmaR*sigmaR));
+          s+=getPixel(x+dx,y+dy,c)*wt; w+=wt;
+        }
+        out[(y*sz+x)*4+c]=s/w;
+      }
+    }
+  } else if(filterType==='nlmeans') {
+    // Simplified NL-Means (small patch, small search)
+    const patchR=1, searchR=Math.min(half+2,5), h=25;
+    for(let y=0;y<sz;y++) for(let x=0;x<sz;x++) {
+      for(let c=0;c<3;c++) {
+        let s=0,w=0;
+        for(let sy=-searchR;sy<=searchR;sy++) for(let sx=-searchR;sx<=searchR;sx++){
+          let dist=0,cnt=0;
+          for(let py=-patchR;py<=patchR;py++) for(let px=-patchR;px<=patchR;px++){
+            const d=getPixel(x+px,y+py,c)-getPixel(x+sx+px,y+sy+py,c);
+            dist+=d*d; cnt++;
+          }
+          const wt=Math.exp(-dist/(cnt*h*h));
+          s+=getPixel(x+sx,y+sy,c)*wt; w+=wt;
+        }
+        out[(y*sz+x)*4+c]=s/w;
+      }
+    }
+  } else if(filterType==='wiener') {
+    // Local Wiener filter
+    for(let y=0;y<sz;y++) for(let x=0;x<sz;x++) {
+      for(let c=0;c<3;c++) {
+        const vals=[];
+        for(let dy=-half;dy<=half;dy++) for(let dx=-half;dx<=half;dx++) vals.push(getPixel(x+dx,y+dy,c));
+        const mean=vals.reduce((a,b)=>a+b,0)/vals.length;
+        const varLocal=vals.reduce((a,b)=>a+(b-mean)**2,0)/vals.length;
+        const noiseVar=600;
+        const ratio=Math.max(0,1-noiseVar/Math.max(varLocal,noiseVar));
+        out[(y*sz+x)*4+c]=clamp(mean+ratio*(getPixel(x,y,c)-mean));
+      }
+    }
+  } else if(filterType==='total_var') {
+    // Simplified TV smoothing (5 iterations)
+    let cur=new Uint8ClampedArray(data);
+    for(let iter=0;iter<5;iter++){
+      const nxt=new Uint8ClampedArray(cur);
+      for(let y=1;y<sz-1;y++) for(let x=1;x<sz-1;x++) {
+        for(let c=0;c<3;c++){
+          const idx=(y*sz+x)*4+c;
+          const lambda=0.1;
+          const u=cur[idx], un=cur[((y-1)*sz+x)*4+c], us=cur[((y+1)*sz+x)*4+c];
+          const uw=cur[(y*sz+x-1)*4+c], ue=cur[(y*sz+x+1)*4+c];
+          nxt[idx]=clamp(u+lambda*(un+us+uw+ue-4*u));
+        }
+      }
+      cur=nxt;
+    }
+    for(let i=0;i<out.length;i++) out[i]=cur[i];
+  } else if(filterType==='wavelet') {
+    // Haar wavelet soft threshold approximation
+    const thresh=ks*8;
+    for(let y=0;y<sz;y++) for(let x=0;x<sz;x++) {
+      for(let c=0;c<3;c++){
+        const v=getPixel(x,y,c);
+        const avg=getPixel(x,y,c)*0.5+getPixel(Math.min(x+1,sz-1),y,c)*0.25+getPixel(x,Math.min(y+1,sz-1),c)*0.25;
+        const detail=v-avg;
+        const soft=Math.abs(detail)>thresh?detail-Math.sign(detail)*thresh:0;
+        out[(y*sz+x)*4+c]=clamp(avg+soft);
+      }
+    }
+  }
+  return out;
+}
+
+function makeGaussKernel(ks) {
+  const half=Math.floor(ks/2), sigma=Math.max(1,ks/3);
+  const k=[];
+  for(let y=0;y<ks;y++){k.push([]);for(let x=0;x<ks;x++){const dx=x-half,dy=y-half;k[y].push(Math.exp(-(dx*dx+dy*dy)/(2*sigma*sigma)));}}
+  return k;
+}
+
+function calcPSNR(original, filtered) {
+  const sz=original.length;
+  let mse=0;
+  for(let i=0;i<sz;i+=4){
+    for(let c=0;c<3;c++){const d=original[i+c]-filtered[i+c];mse+=d*d;}
+  }
+  mse/=(sz/4*3);
+  if(mse===0) return Infinity;
+  return 10*Math.log10(255*255/mse);
+}
+
+// ─── Run Analysis ──────────────────────────────────────────────────────────────
+async function runAnalysis() {
+  if(!originalImageData) return;
+  const btn = document.getElementById('runBtn');
+  btn.disabled = true; btn.textContent = '⏳ Processing...';
+
+  const intensity = parseInt(document.getElementById('noiseIntensity').value);
+  const selected = [...selectedFilters];
+  if(selected.length===0){alert('Select at least one filter.'); btn.disabled=false; btn.textContent='▶ Run Denoising Analysis'; return;}
+
+  await new Promise(r=>setTimeout(r,30));
+
+  const origData = originalImageData.data;
+  const noisyData = addNoise(origData, currentNoise, intensity);
+  const noisyPSNR = calcPSNR(origData, noisyData);
+
+  const results = [];
+  for(const fid of selected) {
+    await new Promise(r=>setTimeout(r,10));
+    const filtered = applyFilter(noisyData, fid, kernelSize);
+    const psnr = calcPSNR(origData, filtered);
+    results.push({fid, filtered, psnr});
+  }
+
+  results.sort((a,b)=>b.psnr-a.psnr);
+  const maxPSNR = Math.max(...results.map(r=>r.psnr));
+
+  // Build image row
+  const cols = Math.min(results.length+2, 5);
+  const wrap = document.getElementById('imgRowWrap');
+  wrap.innerHTML = '';
+  wrap.style.overflowX = 'auto';
+
+  const row = document.createElement('div');
+  row.className = 'img-row';
+  row.style.cssText = `grid-template-columns: repeat(${cols}, 1fr); min-width:${cols*160}px`;
+
+  function makeCanvas(data, w, h) {
+    const c = document.createElement('canvas');
+    c.width=w; c.height=h;
+    const ctx=c.getContext('2d');
+    const id=ctx.createImageData(w,h);
+    id.data.set(data);
+    ctx.putImageData(id,0,0);
+    return c;
+  }
+
+  const sz=256;
+  // Original
+  const origCell=document.createElement('div'); origCell.className='img-cell';
+  const origWrap=document.createElement('div'); origWrap.className='img-canvas-wrap';
+  origWrap.appendChild(makeCanvas(origData,sz,sz));
+  const origLabel=document.createElement('div'); origLabel.className='img-label';
+  origLabel.innerHTML=`<span class="lname">Original</span><span class="badge badge-green">REF</span>`;
+  origCell.appendChild(origWrap); origCell.appendChild(origLabel);
+  row.appendChild(origCell);
+
+  // Noisy
+  const noisyCell=document.createElement('div'); noisyCell.className='img-cell';
+  const noisyWrap=document.createElement('div'); noisyWrap.className='img-canvas-wrap';
+  noisyWrap.appendChild(makeCanvas(noisyData,sz,sz));
+  const noisyPSNRStr=noisyPSNR.toFixed(1);
+  const noisyLabel=document.createElement('div'); noisyLabel.className='img-label';
+  noisyLabel.innerHTML=`<span class="lname">${NOISE_INFO[currentNoise].label}</span><span class="psnr-badge psnr-bad">${noisyPSNRStr} dB</span>`;
+  noisyCell.appendChild(noisyWrap); noisyCell.appendChild(noisyLabel);
+  row.appendChild(noisyCell);
+
+  // Filtered
+  results.forEach((r,i) => {
+    const fInfo=FILTERS.find(f=>f.id===r.fid);
+    const isBest=r.psnr===maxPSNR;
+    const psnrStr=r.psnr.toFixed(1);
+    const psnrClass=isBest?'psnr-best':r.psnr>28?'psnr-good':r.psnr>22?'psnr-ok':'psnr-bad';
+    const cell=document.createElement('div'); cell.className='img-cell';
+    const cWrap=document.createElement('div'); cWrap.className='img-canvas-wrap';
+    if(isBest) cWrap.style.outline='2px solid var(--accent)';
+    cWrap.appendChild(makeCanvas(r.filtered,sz,sz));
+    const lbl=document.createElement('div'); lbl.className='img-label';
+    lbl.innerHTML=`<span class="lname" style="color:${fInfo.color}">${isBest?'⭐ ':''}${fInfo.name}</span><span class="psnr-badge ${psnrClass}">${psnrStr} dB</span>`;
+    cell.appendChild(cWrap); cell.appendChild(lbl);
+    row.appendChild(cell);
+  });
+
+  wrap.appendChild(row);
+  document.getElementById('statusBadge').textContent = `${results.length} filters compared`;
+
+  // PSNR chart
+  drawPSNRChart(results, noisyPSNR);
+
+  btn.disabled=false; btn.textContent='▶ Run Denoising Analysis';
+}
+
+function drawPSNRChart(results, noisyPSNR) {
+  const canvas = document.getElementById('psnrChart');
+  document.getElementById('psnrEmpty').style.display='none';
+  canvas.style.display='block';
+  const ctx = canvas.getContext('2d');
+  const W = canvas.offsetWidth || 600;
+  canvas.width = W * devicePixelRatio;
+  canvas.height = 180 * devicePixelRatio;
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+  ctx.clearRect(0,0,W,180);
+
+  const items = [{name:'Noisy\n(no filter)',psnr:noisyPSNR,color:'#f43f5e'},...results.map(r=>{const f=FILTERS.find(ff=>ff.id===r.fid);return{name:f.name,psnr:r.psnr,color:f.color};})];
+  const maxP = Math.max(...items.map(i=>i.psnr))+5;
+  const minP = Math.max(0, Math.min(...items.map(i=>i.psnr))-5);
+  const barW = Math.floor((W-60)/items.length)-10;
+  const chartH=130, chartY=10;
+
+  items.forEach((item,i) => {
+    const x = 60 + i*(barW+10);
+    const ratio = (item.psnr-minP)/(maxP-minP);
+    const bh = Math.max(4, ratio*chartH);
+    const y = chartY+chartH-bh;
+
+    ctx.fillStyle = item.color+'33';
+    ctx.beginPath();
+    ctx.roundRect(x, chartY, barW, chartH, 4);
+    ctx.fill();
+
+    ctx.fillStyle = item.color;
+    ctx.beginPath();
+    ctx.roundRect(x, y, barW, bh, 4);
+    ctx.fill();
+
+    ctx.fillStyle = '#fff';
+    ctx.font = `bold 11px 'JetBrains Mono', monospace`;
+    ctx.textAlign = 'center';
+    ctx.fillText(item.psnr.toFixed(1), x+barW/2, y-5);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = '9px JetBrains Mono, monospace';
+    const lines = item.name.split('\n');
+    lines.forEach((line,j) => ctx.fillText(line.length>10?line.slice(0,9)+'…':line, x+barW/2, chartY+chartH+14+j*12));
+  });
+
+  // Y axis label
+  ctx.fillStyle='#64748b';
+  ctx.font='10px JetBrains Mono';
+  ctx.textAlign='right';
+  ctx.fillText('PSNR (dB)',55,chartY+chartH/2);
+}
+
+// ─── Boot ────────────────────────────────────────────────────────────────────
+init();
+loadSample('lena');
+</script>
+</body>
+</html>
